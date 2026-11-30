@@ -1,0 +1,61 @@
+name: Homologar
+
+# Publica em https://rb-atacado.github.io/teste/ as páginas de uma branch do catálogo
+# com os dados de exemplo desta pasta (amostra/). Não usa a coleta, a VPS nem a busca ao vivo.
+# Uso: Actions → Homologar → Run workflow → digite a branch (vazio = main).
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch do catálogo a testar (ex.: minha-mudanca). Vazio = main"
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: RB-Atacado/RB-Atacado.github.io
+          ref: ${{ inputs.branch || 'main' }}
+          path: catalogo
+      - name: Montar a versão de teste
+        env:
+          BRANCH: ${{ inputs.branch || 'main' }}
+        run: |
+          cp -r catalogo/site publicar
+          cp amostra/data.json amostra/config.json publicar/
+          SHA=$(git -C catalogo rev-parse --short HEAD)
+          # só no teste: não aparece em buscadores e mostra uma etiqueta fixa no canto (o layout não muda)
+          ETIQUETA="<div style=\"position:fixed;left:8px;bottom:8px;z-index:2147483647;background:#b3261e;color:#fff;font:600 11px/1.4 system-ui,sans-serif;padding:4px 8px;border-radius:4px;pointer-events:none;opacity:.92\">TESTE · ${BRANCH} · ${SHA} · dados de exemplo</div>"
+          for f in publicar/*.html; do
+            perl -0pi -e 's/<head>/<head><meta name="robots" content="noindex,nofollow">/i' "$f"
+            E="$ETIQUETA" perl -0pi -e 's/(<body[^>]*>)/$1$ENV{E}/i' "$f"
+          done
+          grep -c "noindex" publicar/*.html
+          echo "Versão de teste: branch $BRANCH, commit $SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: publicar
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
